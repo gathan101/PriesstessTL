@@ -2,7 +2,7 @@
 
 Aplikasi desktop lokal untuk menerjemahkan halaman manga Jepang ke Bahasa Indonesia.
 UI dibuat dengan Vue 3 + Vite dan dibungkus sebagai aplikasi Windows memakai Tauri v2.
-Visualnya mengambil inspirasi dari workflow Koharu: gelap, fokus ke kanvas, dan panel
+Visualnya mengambil inspirasi dari workflow. gelap, fokus ke kanvas, dan panel
 alat yang ringkas.
 
 ## Prinsip aplikasi
