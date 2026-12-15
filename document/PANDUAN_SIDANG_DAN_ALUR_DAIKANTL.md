@@ -114,7 +114,7 @@ Gunakan kerangka ini saat diminta menjelaskan aplikasi di awal presentasi:
    > *"Pengguna cukup drop file manga -> klik tombol Detect -> dalam 2 detik seluruh balon terdeteksi otomatis tanpa duplikasi -> teks diterjemahkan dan langsung ter-typeset rapi di panel kanan -> pengguna bisa mengoreksi lewat bilah editor bawah -> lalu klik Export untuk menyimpan ke PNG/JPEG/WebP."*
 
 4. **Penutup & Status Teknis (30 Detik):**
-   > *"Aplikasi ini sudah diuji dengan 31 automated test di Vitest untuk memastikan logika matematika deteksi dan typesetting stabil, serta didokumentasikan dalam 40 skenario kasus uji dan laporan audit keamanan."*
+   > *"Aplikasi ini sudah diuji dengan 38 automated test di Vitest untuk memastikan logika matematika deteksi dan typesetting stabil, serta didokumentasikan dalam 40 skenario kasus uji dan laporan audit keamanan."*
 
 ---
 
@@ -274,9 +274,12 @@ Gunakan kerangka ini saat diminta menjelaskan aplikasi di awal presentasi:
 
 #### 30. Berapa banyak automated test yang sudah dibuat dan apa yang diuji?
 > **Jawaban:** 
-> Terdapat **31 automated test** yang seluruhnya lulus (`31 passed`):
+> Di aplikasi desktop terdapat **38 automated test** yang seluruhnya lulus (`38 passed`):
 > - **13 test pada modul deteksi:** menguji perhitungan IoU, kalkulasi titik tengah, verifikasi titik di dalam kotak, algoritma deduplikasi NMS, dan penggabungan kotak teks bersarang (*containment merge*).
 > - **18 test pada modul typesetting:** menguji konversi huruf kapital, algoritma pemotongan baris (*word wrap*), penyusutan ukuran font adaptif, batasan rasio lebar-tinggi, dan formatting teks vertikal.
+> - **7 test pada modul lisensi:** format key, status aktif/kedaluwarsa/dicabut, masa toleransi offline 7 hari, penyimpanan hasil verifikasi, dan pesan saat offline.
+>
+> Website memiliki 6 test tambahan (harga dihitung di server, format key, status lisensi dari baris database).
 
 #### 31. Mengapa fungsi `measureTypeset` bisa diuji di Vitest (Node.js) padahal `measureText` adalah fungsi Canvas browser?
 > **Jawaban:** 
@@ -314,6 +317,22 @@ Gunakan kerangka ini saat diminta menjelaskan aplikasi di awal presentasi:
 #### 37. Mengapa tidak membatasi kuota halaman (misal: 20 halaman/hari) di aplikasi desktop?
 > **Jawaban:** 
 > Karena seluruh proses inferensi AI dan kuota API ditanggung oleh pengguna sendiri (BYOK dan model lokal). Membatasi kuota pada aplikasi offline tanpa server komputasi adalah pembatasan artifisial yang merugikan pengguna. Nilai tambah yang kami jual pada paket Supporter adalah **efisiensi alur kerja (workflow automation)**, bukan kuota teks.
+
+#### 37a. Di mana database-nya, dan bagaimana aplikasi desktop terhubung ke website?
+> **Jawaban:** 
+> Database ada di sisi website, memakai **Cloudflare D1** (SQLite yang terhubung ke Cloudflare Worker). Isinya dua tabel: `orders` (transaksi Midtrans) dan `licenses` (kunci lisensi + masa berlaku). Skema ada di `migrations/0001_init.sql`, dan semua query ada di `worker/index.js` repo website.
+>
+> Aplikasi desktop **tidak pernah mengakses database langsung**. Aplikasi memanggil `POST /api/license/verify` dengan key, Worker menjalankan `SELECT ... FROM licenses WHERE key = ?`, lalu mengembalikan status (`active`, `expired`, `revoked`, `unknown`). Dengan begitu kredensial database tidak pernah ada di dalam installer.
+
+#### 37b. Kalau database-nya di cloud, bagaimana cara menunjukkannya ke dosen?
+> **Jawaban:** 
+> D1 punya mode lokal. Di repo website jalankan `npx wrangler d1 migrations apply daikantl --local`, isi data contoh dengan `--file=db/seed.sql`, lalu `npx wrangler d1 execute daikantl --local --command "SELECT * FROM licenses"`. Versi produksinya bisa dilihat di Cloudflare Dashboard → D1 → Console.
+
+#### 37c. Bagaimana mencegah orang memalsukan pembayaran untuk mendapat lisensi?
+> **Jawaban:** 
+> (1) Harga dihitung ulang di server, bukan dari browser. (2) `order_id` adalah UUID acak, jadi tidak bisa ditebak. (3) Setelah popup Midtrans sukses, server **menanyakan sendiri** status transaksi ke Midtrans memakai server key, lalu mencocokkan nominalnya dengan tabel `orders` sebelum menerbitkan lisensi. Callback dari browser hanya dianggap pemicu, bukan bukti bayar.
+>
+> Batasan yang kami akui: status Supporter di aplikasi disimpan di `localStorage`, jadi pengguna yang paham devtools bisa mengubahnya. Untuk tugas ini sepadan; untuk komersial perlu tanda tangan digital pada respons server.
 
 #### 38. Mengapa format berkas paket proyek `.chi` / `.dktl` dihilangkan dari sistem?
 > **Jawaban:** 
@@ -369,7 +388,7 @@ Gunakan kerangka ini saat diminta menjelaskan aplikasi di awal presentasi:
 
 #### 49. *"Berapa persentase progress keseluruhan aplikasi ini saat ini?"*
 > **Jawaban:** 
-> *"Secara fungsional fitur inti telah mencapai **sekitar 85%**: pipeline deteksi lokal, Gemini multimodal, auto-typesetting, dual-viewport, dan ekspor berkas sudah selesai dan teruji penuh dengan 31 unit test. Sisa 15% adalah penyempurnaan fitur pendukung seperti portal pembayaran web dan inpainting latar belakang kompleks."*
+> *"Secara fungsional fitur inti telah mencapai **sekitar 85%**: pipeline deteksi lokal, Gemini multimodal, auto-typesetting, dual-viewport, dan ekspor berkas sudah selesai dan teruji dengan 38 unit test, ditambah sistem lisensi yang tersambung ke database website. Sisa 15% adalah fitur Supporter lanjutan (ekspor CBZ/PDF, kelola urutan halaman), webhook pembayaran, dan inpainting latar belakang kompleks."*
 
 #### 50. *"Jika harus memilih satu hal yang paling inovatif dari karya Anda, apa itu?"*
 > **Jawaban:** 

@@ -42,6 +42,8 @@ DaikanTL terdiri dari dua subsistem utama yang saling melengkapi:
 
 Sistem tidak menyimpan gambar komik pengguna di server basis data mana pun.
 
+Basis data web portal menggunakan **Cloudflare D1 (SQLite)** yang terhubung ke Cloudflare Worker. Basis data ini hanya menyimpan data transaksi (`orders`) dan lisensi (`licenses`). Aplikasi desktop tidak mengakses basis data secara langsung, melainkan melalui endpoint `POST /api/license/verify`.
+
 ```text
 [ Pengguna ]
    │
@@ -101,8 +103,8 @@ Sistem tidak menyimpan gambar komik pengguna di server basis data mana pun.
 ### 3.2 Transaksi & Lisensi Supporter
 - **FR-06:** Portal web harus menyediakan katalog langganan paket Supporter dengan rincian benefit alur kerja lanjutan.
 - **FR-07:** Portal web harus membuat sesi tagihan pembayaran melalui payment gateway resmi (Midtrans/Xendit/Stripe).
-- **FR-08:** Portal web harus memverifikasi keaslian webhook notifikasi status pembayaran menggunakan signature rahasia gateway.
-- **FR-09:** Portal web harus menerbitkan kunci lisensi (license key) bertanda tangan kriptografis dan masa aktif 30 hari saat pembayaran berhasil.
+- **FR-08:** Portal web harus memverifikasi status pembayaran langsung ke payment gateway dari sisi server (bukan mempercayai callback browser) dan mencocokkan nominalnya dengan data pesanan di basis data.
+- **FR-09:** Portal web harus menerbitkan kunci lisensi acak (`DAIKAN-XXXX-XXXX-XXXX`) dengan masa aktif sesuai paket (1 atau 3 bulan) dan menyimpannya di tabel `licenses` saat pembayaran berhasil.
 - **FR-10:** Portal web harus menyediakan halaman dasbor profil yang menampilkan status paket aktif, masa berlaku, dan kunci lisensi pengguna.
 - **FR-11:** Portal web harus menyediakan antarmuka API validasi lisensi yang dapat diakses oleh aplikasi desktop.
 
@@ -168,7 +170,7 @@ Sistem tidak menyimpan gambar komik pengguna di server basis data mana pun.
 - **NFR-07:** API key Gemini milik pengguna pada aplikasi desktop tidak boleh dikirimkan melalui parameter query URL (`?key=`), melainkan wajib diletakkan pada header HTTP `x-goog-api-key`.
 - **NFR-08:** Aplikasi desktop wajib mengaktifkan Content Security Policy (CSP) ketat pada WebView2 dan membatasi koneksi keluar hanya ke domain yang diizinkan (`googleapis.com`, `huggingface.co`).
 - **NFR-09:** Izin sistem berkas (capability `fs`) pada Tauri desktop harus dibatasi secara ketat hanya pada berkas yang dipilih eksplisit oleh pengguna melalui dialog native.
-- **NFR-10:** Webhook payment gateway wajib memvalidasi token signature kriptografis sebelum memperbarui status transaksi pengguna.
+- **NFR-10:** Status transaksi hanya boleh diubah menjadi lunas setelah server memverifikasi status dan nominal pembayaran ke payment gateway menggunakan server key rahasia; nomor pesanan harus berupa UUID acak yang tidak dapat ditebak.
 - **NFR-11:** Sistem tidak boleh menyimpan atau membuat salinan gambar komik milik pengguna pada infrastruktur server portal web.
 
 ### 4.3 Keandalan & Penanganan Kesalahan
@@ -199,13 +201,13 @@ Sistem tidak menyimpan gambar komik pengguna di server basis data mana pun.
 - **Aktor:** Pengguna Terdaftar, Payment Gateway
 - **Deskripsi:** Pengguna meningkatkan hak akses ke tier Supporter melalui pembayaran online.
 - **Prakondisi:** Pengguna telah login ke portal web.
-- **Pascakondisi:** Kunci lisensi diterbitkan dengan masa berlaku 30 hari.
+- **Pascakondisi:** Kunci lisensi tersimpan di tabel `licenses` dengan masa berlaku sesuai paket (1 atau 3 bulan).
 - **Alur Utama:**
   1. Pengguna memilih durasi langganan Supporter dan menekan tombol Beli.
   2. Sistem membuat tagihan pada payment gateway dan menampilkan antarmuka pembayaran (QRIS/Virtual Account/Kartu).
   3. Pengguna menyelesaikan pembayaran.
-  4. Payment gateway mengirimkan webhook notifikasi sukses ke sistem.
-  5. Sistem memverifikasi signature, menerbitkan license key, dan menampilkannya pada dasbor pengguna.
+  4. Payment gateway melaporkan pembayaran sukses ke browser, lalu browser meminta lisensi ke server (`POST /api/license/claim`).
+  5. Server menanyakan status transaksi ke payment gateway, mencocokkan nominal dengan tabel `orders`, menerbitkan license key ke tabel `licenses`, dan menampilkannya kepada pengguna.
 
 ### UC-03: Deteksi dan Terjemahan Balon Halaman
 - **Aktor:** Pengguna Desktop, Google Gemini API
@@ -254,8 +256,11 @@ Sistem tidak menyimpan gambar komik pengguna di server basis data mana pun.
   1. Pengguna membuka tab lisensi pada menu Settings aplikasi desktop.
   2. Pengguna memasukkan license key dan menekan tombol Aktivasi.
   3. Desktop mengirimkan request verifikasi ke API portal web.
-  4. Server memvalidasi tanggal kedaluwarsa dan keaslian kunci.
-  5. Desktop menyimpan token validasi terenkripsi dan membuka seluruh fitur Supporter.
+  4. Server mencari kunci pada tabel `licenses` di basis data D1 dan mengembalikan status (`active`, `expired`, `revoked`, atau `unknown`) beserta tanggal kedaluwarsa.
+  5. Desktop menyimpan hasil verifikasi beserta waktu pengecekan secara lokal dan membuka fitur Supporter selama status `active`.
+- **Alur Alternatif:**
+  - 3a. Perangkat sedang luring: desktop memakai hasil verifikasi terakhir selama belum lewat 7 hari dari waktu pengecekan.
+  - 4a. Status bukan `active`: desktop menampilkan status tersebut dan fitur Supporter tetap terkunci.
 
 ---
 
