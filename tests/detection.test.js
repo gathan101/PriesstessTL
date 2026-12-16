@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest'
 import {
   boxArea,
   centerInside,
+  finalizeDetections,
   iou,
   mergeNestedRegions,
+  mergeOverlappingRegions,
   nms,
   TEXT_CLASS_NAMES,
 } from '../src/services/detection'
@@ -121,5 +123,49 @@ describe('TC-06 sampai TC-08 penyaringan region', () => {
     const result = mergeNestedRegions(regions)
     expect(result).toHaveLength(1)
     expect(result[0].mergedCount).toBe(2)
+  })
+})
+
+describe('penggabungan kotak yang saling himpit', () => {
+  it('menggabungkan dua kotak balon pecahan menjadi satu', () => {
+    const result = mergeOverlappingRegions([balloon([0, 0, 100, 100], 0.7), balloon([0, 60, 100, 160], 0.9)])
+    expect(result).toHaveLength(1)
+    expect(result[0].bbox).toEqual([0, 0, 100, 160])
+    expect(result[0].score).toBe(0.9)
+  })
+
+  it('tidak menggabungkan kotak yang hanya bersentuhan', () => {
+    expect(mergeOverlappingRegions([balloon([0, 0, 100, 100]), balloon([100, 0, 200, 100])])).toHaveLength(2)
+  })
+
+  it('menggabungkan tiga pecahan berantai', () => {
+    const result = mergeOverlappingRegions([balloon([0, 0, 100, 100]), balloon([0, 70, 100, 170]), balloon([0, 140, 100, 240])])
+    expect(result).toHaveLength(1)
+    expect(result[0].bbox).toEqual([0, 0, 100, 240])
+  })
+
+  it('tidak menelan kotak yang jauh lebih kecil atau beda tipe', () => {
+    expect(mergeOverlappingRegions([balloon([0, 0, 1000, 1000]), balloon([400, 400, 440, 430])])).toHaveLength(2)
+    expect(mergeOverlappingRegions([balloon([0, 0, 100, 100]), text('onomatopoeia_text', [0, 50, 100, 150])])).toHaveLength(2)
+  })
+})
+
+describe('TC-30 ambang confidence dan strict filtering', () => {
+  it('membuang kotak di bawah ambang confidence', () => {
+    const regions = [balloon([0, 0, 100, 100], 0.3), balloon([200, 0, 300, 100], 0.2)]
+    expect(finalizeDetections(regions, { threshold: 0.25 })).toHaveLength(1)
+    expect(finalizeDetections(regions, { threshold: 0.15 })).toHaveLength(2)
+  })
+
+  it('strict menggabungkan kotak teks yang ada di dalam bubble', () => {
+    const regions = [balloon([0, 0, 100, 100]), text('dialogue_text', [20, 20, 80, 80])]
+    expect(finalizeDetections(regions, { threshold: 0.25, strict: true })).toHaveLength(1)
+  })
+
+  it('non-strict mengembalikan semua kotak mentah di atas ambang', () => {
+    const regions = [balloon([0, 0, 100, 100], 0.5), text('dialogue_text', [40, 40, 60, 60], 0.9)]
+    const result = finalizeDetections(regions, { threshold: 0.25, strict: false })
+    expect(result).toHaveLength(2)
+    expect(result[0].score).toBe(0.9)
   })
 })

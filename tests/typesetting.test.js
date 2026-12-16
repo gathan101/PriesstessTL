@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { measureTypeset, typesetText, wrapWords } from '../src/services/typesetting'
+import { measureTypeset, typesetLines, typesetText, wrapWords } from '../src/services/typesetting'
 
 describe('TC-28 normalisasi teks', () => {
   it('mengubah teks menjadi huruf kapital', () => {
@@ -61,6 +61,31 @@ describe('TC-26 dan TC-27 auto-fit serta word wrap', () => {
     expect(layout.text).toBe('')
     expect(layout.fontSize).toBe(12)
   })
+
+  it('mengecilkan font sampai kata terpanjang muat secara horizontal', () => {
+    // Kotak tinggi tapi sempit: dulu font tetap besar dan kata panjang terpotong.
+    const layout = measureTypeset('MEWUJUDKAN KEDAMAIAN', 80, 300)
+    const widest = Math.max(...layout.text.split('\n').map((line) => line.length * layout.fontSize * 0.64))
+    expect(widest).toBeLessThanOrEqual(80 * 0.82)
+  })
+
+  it('preset ukuran menjadi batas atas font', () => {
+    const layout = measureTypeset('HALO', 400, 400, false, 'Arial', 16)
+    expect(layout.fontSize).toBe(16)
+  })
+
+  it('preset besar tetap mengecil sampai muat di bubble kecil', () => {
+    const layout = measureTypeset('AKU SENDIRI YANG MENDAMBA KEDAMAIAN', 100, 80, false, 'Arial', 96)
+    expect(layout.fontSize).toBeLessThan(96)
+    const lines = layout.text.split('\n')
+    expect(lines.length * layout.fontSize * layout.lineHeight).toBeLessThanOrEqual(80 * 0.82)
+  })
+
+  it('tetap membungkus per kata walau tidak ada ukuran yang muat', () => {
+    const layout = measureTypeset('SATU DUA TIGA EMPAT LIMA ENAM TUJUH DELAPAN', 60, 20)
+    expect(layout.fontSize).toBe(9)
+    expect(layout.text.split('\n').length).toBeGreaterThan(1)
+  })
 })
 
 describe('TC-31 teks vertikal', () => {
@@ -89,5 +114,15 @@ describe('TC-32 konsistensi preview dan export', () => {
     const first = measureTypeset('TEKS YANG SAMA UNTUK DIBANDINGKAN', 180, 110)
     const second = measureTypeset('TEKS YANG SAMA UNTUK DIBANDINGKAN', 180, 110)
     expect(first).toEqual(second)
+  })
+})
+
+describe('TC-29 baris export canvas', () => {
+  it('memecah teks terjemahan sesuai lebar kotak', () => {
+    expect(typesetLines('AKU SERING MENATAP LANGIT', 12, 100)).toEqual(['AKU SERING', 'MENATAP', 'LANGIT'])
+  })
+
+  it('mengembalikan daftar kosong untuk teks kosong', () => {
+    expect(typesetLines('   ', 12, 100)).toEqual([])
   })
 })

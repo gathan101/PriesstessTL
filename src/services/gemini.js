@@ -1,6 +1,25 @@
 const GEMINI_MODEL = 'gemini-3.1-flash-lite'
 const MAX_RETRIES = 3
+const REQUEST_TIMEOUT_MS = 60000
 const RETRYABLE_STATUS = new Set([408, 425, 429, 500, 502, 503, 504])
+
+// Fetch dengan batas waktu; tanpa ini permintaan yang menggantung bisa membekukan status "menerjemahkan".
+export async function fetchWithTimeout(url, options = {}, timeoutMs = REQUEST_TIMEOUT_MS) {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    return await fetch(url, { ...options, signal: controller.signal })
+  } catch (error) {
+    if (error?.name === 'AbortError') {
+      const timeout = new Error('Gemini tidak merespons dalam batas waktu. Periksa koneksi lalu coba lagi.')
+      timeout.code = 'timeout'
+      throw timeout
+    }
+    throw error
+  } finally {
+    clearTimeout(timer)
+  }
+}
 
 function wait(milliseconds) {
   return new Promise((resolve) => setTimeout(resolve, milliseconds))
@@ -37,9 +56,10 @@ export async function translateText(text, apiKey, prompt = '', onStatus = () => 
     let response
     let data
     try {
-      response = await fetch(url, request)
+      response = await fetchWithTimeout(url, request)
       data = await response.json().catch(() => ({}))
     } catch (error) {
+      if (error?.code === 'timeout') throw error
       if (attempt === MAX_RETRIES) throw new Error('Koneksi ke Gemini gagal. Periksa internet lalu coba lagi.')
       const seconds = 2 ** attempt
       onStatus(`Koneksi bermasalah — mencoba lagi dalam ${seconds} dtk (${attempt + 1}/${MAX_RETRIES})`)
@@ -67,8 +87,8 @@ export async function translateText(text, apiKey, prompt = '', onStatus = () => 
   }
 }
 
-function parseVisionResult(data) {
-  const text = data?.candidates?.[0]?.content?.parts?.map((part) => part.text || '').join('').trim() || ''
+// Dipakai bersama provider Gemini dan OpenAI-compatible: teks jawaban model -> { original, translated }.
+export function parseVisionJson(text) {
   if (!text || /^skip$/i.test(text)) return { original: '', translated: '' }
   try {
     const fenced = text.match(/```(?:json)?\s*([\s\S]*?)\s*```/i)?.[1] || text
@@ -80,6 +100,11 @@ function parseVisionResult(data) {
   } catch {
     return { original: '', translated: text }
   }
+}
+
+function parseVisionResult(data) {
+  const text = data?.candidates?.[0]?.content?.parts?.map((part) => part.text || '').join('').trim() || ''
+  return parseVisionJson(text)
 }
 
 export async function translateCropVision(cropDataUrl, apiKey, prompt = '', onStatus = () => {}) {
@@ -103,9 +128,10 @@ export async function translateCropVision(cropDataUrl, apiKey, prompt = '', onSt
     let response
     let result
     try {
-      response = await fetch(url, request)
+      response = await fetchWithTimeout(url, request)
       result = await response.json().catch(() => ({}))
-    } catch {
+    } catch (error) {
+      if (error?.code === 'timeout') throw error
       if (attempt === MAX_RETRIES) throw new Error('Koneksi ke Gemini gagal. Periksa internet lalu coba lagi.')
       const seconds = 2 ** attempt
       onStatus(`Koneksi bermasalah — mencoba lagi dalam ${seconds} dtk (${attempt + 1}/${MAX_RETRIES})`)
